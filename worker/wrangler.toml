@@ -9,6 +9,20 @@ preview_urls = false
 MODELO_RAPIDO = "openai/gpt-oss-20b"
 MODELO_FORTE = "openai/gpt-oss-120b"
 
-# Segredos (nunca no código). Configure uma vez:
-#   npx wrangler secret put GROQ_API_KEY   -> chave criada em https://console.groq.com/keys
-#   npx wrangler secret put KAIRO_TOKEN    -> senha longa que só o app Kairo conhece
+# Freios do app público (Rate Limiting da Cloudflare). period só aceita 10 ou 60 segundos.
+[[ratelimits]]
+name = "LIMITE_PESSOA"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 12
+  period = 60
+
+[[ratelimits]]
+name = "LIMITE_TOTAL"
+namespace_id = "1002"
+  [ratelimits.simple]
+  limit = 300
+  period = 60
+
+# Segredo (nunca no código). Configure uma vez:
+#   npx wrangler secret put GROQ_API_KEY

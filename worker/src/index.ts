@@ -3,7 +3,8 @@
 
 export interface Env {
   GROQ_API_KEY: string;
-  KAIRO_TOKEN: string;
+  LIMITE_PESSOA: RateLimit; // 12 mensagens por minuto por pessoa
+  LIMITE_TOTAL: RateLimit; // freio geral do app inteiro
   MODELO_RAPIDO: string;
   MODELO_FORTE: string;
 }
@@ -31,15 +32,27 @@ export default {
     if (url.pathname === "/saude") return json({ ok: true });
     if (url.pathname !== "/chat" || req.method !== "POST") return json({ erro: "rota não encontrada" }, 404);
 
-    // Só o app Kairo (que conhece o token) pode usar o Worker.
-    if (req.headers.get("authorization") !== `Bearer ${env.KAIRO_TOKEN}`) {
-      return json({ erro: "não autorizado" }, 401);
+    // App público: qualquer pessoa usa, mas com freio pra ninguém gastar demais.
+    const pessoa = req.headers.get("cf-connecting-ip") || "anonimo";
+    const [porPessoa, geral] = await Promise.all([
+      env.LIMITE_PESSOA.limit({ key: pessoa }),
+      env.LIMITE_TOTAL.limit({ key: "kairo" }),
+    ]);
+    if (!porPessoa.success || !geral.success) {
+      return json({ erro: "muitas mensagens, espere um minuto" }, 429);
     }
 
     const corpo = (await req.json().catch(() => null)) as
       | { mensagens?: Mensagem[]; forte?: boolean }
       | null;
     if (!corpo?.mensagens?.length) return json({ erro: "envie { mensagens: [...] }" }, 400);
+
+    // Só aceita mensagens normais e corta textos gigantes (proteção de custo).
+    const mensagens = corpo.mensagens
+      .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+      .slice(-20)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }));
+    if (!mensagens.length) return json({ erro: "mensagens inválidas" }, 400);
 
     const resposta = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
@@ -49,7 +62,8 @@ export default {
       },
       body: JSON.stringify({
         model: corpo.forte ? env.MODELO_FORTE : env.MODELO_RAPIDO,
-        messages: [SISTEMA, ...corpo.mensagens.slice(-20)],
+        messages: [SISTEMA, ...mensagens],
+        max_completion_tokens: corpo.forte ? 4096 : 2048,
         stream: true,
         // gpt-oss pensa antes de responder. Escondemos esse "rascunho" e pedimos
         // pouco esforço no modo rápido: resposta mais curta, rápida e barata.
