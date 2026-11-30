@@ -385,7 +385,6 @@
         </div>
       </div>
     </div>
-    <script src="hark.js"></script>
     <script>
       (function () {
         const $ = (s, r = document) => r.querySelector(s);
@@ -457,17 +456,22 @@
         addEventListener("resize", place);
         place();
 
-        // Window controls
+        // Window controls. No app instalado (Tauri), os botões mexem na janela de verdade.
+        const NATIVO = window.__TAURI__ && window.__TAURI__.window ? window.__TAURI__.window.getCurrentWindow() : null;
+        if (NATIVO) $$(".x-titlebar, .x-titlebar__name, .x-titlebar__name *").forEach((el) => el.setAttribute("data-tauri-drag-region", ""));
         $("#bMax").addEventListener("click", () => {
+          if (NATIVO) return NATIVO.toggleMaximize();
           const r = win.classList.toggle("is-restored");
           $("#maxIco").innerHTML = r ? '<path d="M.5.5h9v9h-9z"/>' : '<path d="M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z"/>';
           $("#bMax").setAttribute("aria-label", r ? "Maximizar" : "Restaurar");
         });
         $("#bMin").addEventListener("click", () => {
+          if (NATIVO) return NATIVO.minimize();
           win.classList.add("is-min");
           setTimeout(() => { win.classList.remove("is-min"); toast("Kairo restaurado da barra de tarefas"); }, 1300);
         });
         $("#bClose").addEventListener("click", () => {
+          if (NATIVO) return NATIVO.close();
           win.classList.add("is-closed");
           setTimeout(() => $("#reopen").classList.add("is-on"), 350);
         });
