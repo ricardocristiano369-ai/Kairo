@@ -1,0 +1,11 @@
+name = "kairo-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+MODELO_RAPIDO = "openai/gpt-oss-20b"
+MODELO_FORTE = "openai/gpt-oss-120b"
+
+# Segredos (nunca no código). Configure uma vez:
+#   npx wrangler secret put GROQ_API_KEY   -> chave criada em https://console.groq.com/keys
+#   npx wrangler secret put KAIRO_TOKEN    -> senha longa que só o app Kairo conhece

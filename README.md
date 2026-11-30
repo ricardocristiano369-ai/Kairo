@@ -14,6 +14,7 @@ Plataformas: Windows, Android e iPhone, via Tauri 2.
 - `crates/core`: agente, ferramentas e memória
 - `docs/plano.md`: arquitetura e fases
 - `docs/aprendizado/`: por que cada parte do código funciona
+- `worker/`: API na Cloudflare que conversa com a Groq
 - `.devcontainer/`: configuração do Codespace
 
 ## Próximo passo (fase 1)
