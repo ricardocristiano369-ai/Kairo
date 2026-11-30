@@ -51,6 +51,10 @@ export default {
         model: corpo.forte ? env.MODELO_FORTE : env.MODELO_RAPIDO,
         messages: [SISTEMA, ...corpo.mensagens.slice(-20)],
         stream: true,
+        // gpt-oss pensa antes de responder. Escondemos esse "rascunho" e pedimos
+        // pouco esforço no modo rápido: resposta mais curta, rápida e barata.
+        include_reasoning: false,
+        reasoning_effort: corpo.forte ? "medium" : "low",
       }),
     });
 

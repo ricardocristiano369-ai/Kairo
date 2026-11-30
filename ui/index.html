@@ -189,6 +189,11 @@
       .x-item--info { min-height: 44px; } .x-keys { display: flex; align-items: center; gap: 6px; color: var(--x-dim); }
       .x-cta { width: 100%; min-height: 44px; border-radius: 10px; font-weight: 600; background: var(--x-pink) !important; color: #0f0f10 !important; transition: transform .3s var(--x-spring); }
       .x-cta:active { transform: scale(.97); }
+      .x-brain { flex-wrap: wrap; padding: 12px 14px; }
+      .x-brain input { flex: 1 1 220px; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--x-line); background: var(--x-bg); color: var(--x-text); font: inherit; outline: 0; }
+      .x-brain input:focus { border-color: var(--x-pink); }
+      .x-brain .x-cta { width: auto; min-height: 40px; padding: 0 18px; }
+      .x-brain .is-on { color: var(--x-pink); }
       .x-toggle { position: relative; flex: none; width: 44px; height: 44px; }
       .x-toggle::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 20px; border-radius: 20px; border: 1px solid #52525b; transition: background .25s, border-color .25s; }
       .x-toggle::after { content: ""; position: absolute; top: 17px; left: 5px; width: 12px; height: 12px; border-radius: 50%; background: var(--x-dim); transition: transform .35s var(--x-spring), background .25s; }
@@ -535,6 +540,49 @@
           if (into === cur.el) { empty(); scroll(); }
           return el;
         }
+        // Cérebro na nuvem: o Worker da Cloudflare que conversa com a Groq
+        const API = "https://kairo-api.kairogroq.workers.dev";
+        let TOKEN = "";
+        try { TOKEN = localStorage.getItem("kairo-token") || ""; } catch (e) {}
+        async function ia(conv) {
+          mood("pensando");
+          const typing = add("x-msg x-msg--bot x-typing", "<i></i><i></i><i></i>");
+          let b = null, texto = "";
+          try {
+            const r = await fetch(API + "/chat", {
+              method: "POST",
+              headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+              body: JSON.stringify({ mensagens: conv.hist }),
+            });
+            if (r.status === 401) throw new Error("Token inválido. Confira em Configurações.");
+            if (!r.ok || !r.body) throw new Error("O cérebro não respondeu (erro " + r.status + ").");
+            const leitor = r.body.getReader(), dec = new TextDecoder();
+            let resto = "";
+            for (;;) {
+              const { done, value } = await leitor.read();
+              if (done) break;
+              resto += dec.decode(value, { stream: true });
+              const linhas = resto.split("\n");
+              resto = linhas.pop();
+              for (const l of linhas) {
+                if (!l.startsWith("data: ") || l.startsWith("data: [DONE]")) continue;
+                let pedaco = "";
+                try { pedaco = JSON.parse(l.slice(6)).choices[0].delta.content || ""; } catch (e) {}
+                if (!pedaco) continue;
+                if (!b) { typing.remove(); mood("falando"); b = add("x-msg x-msg--bot"); }
+                texto += pedaco;
+                b.textContent = texto;
+                if (b.parentNode === cur.el) scroll();
+              }
+            }
+            if (!b) throw new Error("A resposta veio vazia.");
+            conv.hist.push({ role: "assistant", content: texto });
+          } catch (e) {
+            typing.remove();
+            add("x-msg x-msg--bot").textContent = "⚠ " + (e.message === "Failed to fetch" ? "Sem conexão com o cérebro." : e.message);
+          }
+        }
+
         let queue = Promise.resolve();
         async function bot(text, extra) {
           mood("pensando");
@@ -584,7 +632,7 @@
             await bot("Vídeo pronto para revisão. Quer que eu gere a narração?");
           },
           async other() {
-            await bot("Ainda sou um protótipo. Experimente: resumir PDF, ler e-mails, criar slides ou criar vídeo.");
+            await bot("Modo demonstração. Para conversar de verdade, cole seu token em Configurações. Experimente: resumir PDF, ler e-mails, criar slides ou criar vídeo.");
           },
         };
 
@@ -661,10 +709,12 @@
             convs.unshift(conv);
             list(conv);
           } else list();
+          conv.hist = conv.hist || [];
+          conv.hist.push({ role: "user", content: text });
           const n = norm(text);
           const k = /pdf/.test(n) ? "pdf" : /e-?mail/.test(n) ? "email" : /slide/.test(n) ? "slide" : /video/.test(n) ? "video" : "other";
           busy++;
-          queue = queue.then(() => { target = conv.el; return wait(300); }).then(() => replies[k]()).catch(() => {})
+          queue = queue.then(() => { target = conv.el; return wait(300); }).then(() => (TOKEN ? ia(conv) : replies[k]())).catch(() => {})
             .then(() => { target = null; busy--; mood(busy ? "pensando" : "idle"); });
         }
 
@@ -768,6 +818,17 @@
         const themeT = row("#setList", "Tema claro", false, false, (v) => setTheme(v));
         setRow("Iniciar com o Windows", true);
         $("#setList").insertAdjacentHTML("beforeend", '<div class="x-item x-item--info x-panel"><p>Atalho global<small>Funciona no app instalado</small></p><span class="x-keys"><kbd class="x-key">Alt</kbd>+<kbd class="x-key">Espaço</kbd></span></div>');
+        $("#setList").insertAdjacentHTML("beforeend", '<form class="x-item x-panel x-brain" id="brain"><p>Cérebro (IA)<small id="brainSt"></small></p><input id="brainTok" type="password" placeholder="Cole o token do Kairo" autocomplete="off" aria-label="Token do Kairo" /><button class="x-cta" type="submit">Salvar</button></form>');
+        const brainSt = () => { const st = $("#brainSt"); st.textContent = TOKEN ? "Conectado à nuvem" : "Modo demonstração"; st.className = TOKEN ? "is-on" : ""; };
+        brainSt();
+        $("#brain").addEventListener("submit", (e) => {
+          e.preventDefault();
+          TOKEN = $("#brainTok").value.trim();
+          $("#brainTok").value = "";
+          try { TOKEN ? localStorage.setItem("kairo-token", TOKEN) : localStorage.removeItem("kairo-token"); } catch (e) {}
+          brainSt();
+          toast(TOKEN ? "Token salvo neste aparelho" : "Token removido");
+        });
         setRow("Sons de notificação", false);
         setRow("Respostas por voz", false);
 
