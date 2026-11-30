@@ -1,6 +1,9 @@
 name = "kairo-api"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
+# Endereço público: https://kairo-api.kairogroq.workers.dev
+workers_dev = true
+preview_urls = false
 
 [vars]
 MODELO_RAPIDO = "openai/gpt-oss-20b"
