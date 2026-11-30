@@ -619,15 +619,66 @@
         }
         // Cérebro na nuvem: o Worker da Cloudflare que conversa com a Groq
         const API = "https://kairo-api.kairogroq.workers.dev";
+        // Google (Gmail + Agenda): o login e os tokens ficam no app instalado (Rust).
+        const invoke = window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__.core.invoke : null;
+        let googleEmail = null;
+        const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+        async function gget(url) {
+          const t = await invoke("google_token");
+          const r = await fetch(url, { headers: { authorization: "Bearer " + t } });
+          if (!r.ok) throw new Error("o Google respondeu " + r.status);
+          return r.json();
+        }
+        async function lerEmails() {
+          const G = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
+          const l = await gget(G + "?maxResults=8&q=" + encodeURIComponent("in:inbox newer_than:7d"));
+          const ms = await Promise.all((l.messages || []).map((m) => gget(`${G}/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)));
+          return ms.map((m) => {
+            const h = (n) => ((m.payload.headers || []).find((x) => x.name === n) || {}).value || "";
+            return { de: h("From").replace(/<.*>/, "").replace(/"/g, "").trim(), assunto: h("Subject") || "(sem assunto)", data: h("Date"), trecho: m.snippet, nao_lido: (m.labelIds || []).includes("UNREAD") };
+          });
+        }
+        async function lerAgenda() {
+          const ini = new Date(), fim = new Date(Date.now() + 7 * 864e5);
+          const r = await gget(`https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=15&timeMin=${ini.toISOString()}&timeMax=${fim.toISOString()}`);
+          return (r.items || []).map((e) => ({ titulo: e.summary || "(sem título)", inicio: e.start.dateTime || e.start.date, fim: (e.end || {}).dateTime || (e.end || {}).date, local: e.location || "" }));
+        }
+        const quando = (iso) => new Date(iso).toLocaleString("pt-BR", { weekday: "short", day: "numeric", hour: iso.length > 10 ? "2-digit" : undefined, minute: iso.length > 10 ? "2-digit" : undefined });
+        async function contextoGoogle(pedido) {
+          if (!invoke || !googleEmail) return "";
+          const n = norm(pedido);
+          let extra = "";
+          try {
+            if (/e-?mail|caixa de entrada|inbox|gmail|mensagens? nova/.test(n)) {
+              const es = await lerEmails();
+              finish(card("<h4>Caixa de entrada · " + es.length + "</h4>" + es.map((m, i) => `<div class="x-mail" style="animation-delay:${i * 0.06}s"><span><b>${esc(m.de)}</b><small>${esc(m.assunto)}</small></span><span class="x-tag${m.nao_lido ? " x-tag--hot" : ""}">${m.nao_lido ? "Não lido" : "Lido"}</span></div>`).join("")));
+              extra += "E-mails dos últimos 7 dias (JSON):\n" + JSON.stringify(es) + "\n";
+            }
+            if (/agenda|reuni|compromisso|evento|calend|hoje|amanha|semana/.test(n)) {
+              const ev = await lerAgenda();
+              finish(card("<h4>Agenda · próximos 7 dias</h4>" + (ev.length ? ev.map((e, i) => `<div class="x-mail" style="animation-delay:${i * 0.06}s"><span><b>${esc(e.titulo)}</b><small>${esc(e.local)}</small></span><span class="x-tag">${esc(quando(e.inicio))}</span></div>`).join("") : "<p>Nada marcado.</p>")));
+              extra += "Eventos da agenda nos próximos 7 dias (JSON):\n" + JSON.stringify(ev) + "\n";
+            }
+          } catch (e) {
+            extra += "(Não consegui ler o Google: " + (e.message || e) + ")\n";
+          }
+          return extra;
+        }
+
         async function ia(conv) {
           mood("pensando");
+          const ultimo = conv.hist[conv.hist.length - 1].content;
+          const extra = await contextoGoogle(ultimo);
+          const envio = extra
+            ? conv.hist.slice(0, -1).concat({ role: "user", content: `Dados reais do Google do usuário (agora é ${new Date().toLocaleString("pt-BR")}):\n${extra}\nUse esses dados para responder, em português, de forma organizada.\nPedido: ${ultimo}` })
+            : conv.hist;
           const typing = add("x-msg x-msg--bot x-typing", "<i></i><i></i><i></i>");
           let b = null, texto = "";
           try {
             const r = await fetch(API + "/chat", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ mensagens: conv.hist }),
+              body: JSON.stringify({ mensagens: envio }),
             });
             if (r.status === 429) throw new Error("Muitas mensagens seguidas. Espere um minutinho e tente de novo.");
             if (!r.ok || !r.body) throw new Error("O cérebro não respondeu (erro " + r.status + ").");
@@ -897,9 +948,29 @@
           el.style.animationDelay = i * 0.04 + "s";
           const mono = name.split(" ").map((w) => w[0]).join("").slice(0, 2);
           el.innerHTML = `<span class="x-mono">${mono}</span><span><b>${name}</b><small>${kind}</small></span>`;
-          el.appendChild(toggle(false, name, (v) => toast(`${name} ${v ? "conectado" : "desconectado"} (simulado)`)));
+          const google = name === "Gmail" || name === "Google Agenda";
+          const t = toggle(false, name, async (v) => {
+            if (!google) return toast(`${name}: em breve`);
+            if (!invoke) { t.setAttribute("aria-checked", false); return toast("Instale o app do Kairo para conectar o Google"); }
+            try {
+              if (v) {
+                toast("Abrindo o login do Google no navegador…");
+                googleEmail = await invoke("google_conectar");
+                toast("Google conectado: " + googleEmail);
+              } else {
+                await invoke("google_sair");
+                googleEmail = null;
+                toast("Google desconectado");
+              }
+            } catch (e) { toast(String(e)); }
+            syncGoogle();
+          });
+          if (google) t.dataset.google = "";
+          el.appendChild(t);
           $("#intGrid").appendChild(el);
         });
+        function syncGoogle() { $$("[data-google]").forEach((t) => t.setAttribute("aria-checked", !!googleEmail)); }
+        if (invoke) invoke("google_status").then((e) => { googleEmail = e || null; syncGoogle(); }).catch(() => {});
 
         // Configurações
         const setRow = (t, on) => row("#setList", t, on, false, (v) => toast(`${t}: ${v ? "ativado" : "desativado"}`));

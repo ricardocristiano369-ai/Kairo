@@ -1,6 +1,6 @@
 [package]
 name = "kairo"
-version = "0.1.0"
+version = "0.3.0"
 description = "Kairo, seu assistente pessoal"
 edition = "2021"
 
@@ -9,6 +9,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
 
 [profile.release]
 codegen-units = 1
